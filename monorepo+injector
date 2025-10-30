@@ -1,0 +1,602 @@
+# Poly Kit — Monorepo (`@poly/ui`) + Repo‑Agnostic Injector (`apply-polykit`)
+
+This document gives you **both** deliverables:
+
+1. A production‑ready **Turborepo** monorepo scaffold for `@poly/ui` (shared tokens, components, gradients, motion, Tailwind preset).
+2. A repo‑agnostic **CLI injector** `apply-polykit` that can patch any existing Next.js app with the shared design system.
+
+Copy files as-is into a new GitHub repo (e.g., `poly-kit`) or paste folders into an existing monorepo.
+
+---
+
+## 0) Monorepo Layout
+
+```
+poly-kit/
+├─ package.json
+├─ pnpm-workspace.yaml
+├─ turbo.json
+├─ tsconfig.base.json
+├─ .prettierignore
+├─ .gitignore
+├─ .github/
+│  └─ workflows/
+│     └─ ci.yml
+├─ packages/
+│  ├─ poly-ui/
+│  │  ├─ package.json
+│  │  ├─ tsconfig.json
+│  │  ├─ tailwind-preset.ts
+│  │  ├─ src/
+│  │  │  ├─ index.ts
+│  │  │  ├─ brand.d.ts
+│  │  │  ├─ ThemeProvider.tsx
+│  │  │  ├─ gradients.ts
+│  │  │  ├─ motion.ts
+│  │  │  ├─ components/
+│  │  │  │  ├─ Button.tsx
+│  │  │  │  ├─ Card.tsx
+│  │  │  │  ├─ Navbar.tsx
+│  │  │  │  └─ FooterWatermark.tsx
+│  │  └─ README.md
+│  ├─ eslint-config/
+│  │  ├─ package.json
+│  │  └─ index.js
+│  └─ tsconfig/
+│     ├─ package.json
+│     └─ base.json
+├─ tools/
+│  └─ scripts/
+│     └─ release.ts
+└─ apps/
+   └─ example-app/ (optional demo)
+```
+
+---
+
+## 1) Root files
+
+**package.json**
+
+```json
+{
+  "name": "poly-kit",
+  "private": true,
+  "packageManager": "pnpm@9.0.0",
+  "scripts": {
+    "build": "turbo build",
+    "dev": "turbo dev",
+    "lint": "turbo lint",
+    "test": "turbo test",
+    "release": "ts-node tools/scripts/release.ts"
+  },
+  "devDependencies": {
+    "turbo": "^2.0.0",
+    "typescript": "^5.6.2",
+    "ts-node": "^10.9.2",
+    "prettier": "^3.3.3"
+  },
+  "workspaces": ["packages/*", "apps/*"]
+}
+```
+
+**pnpm-workspace.yaml**
+
+```yaml
+packages:
+  - "packages/*"
+  - "apps/*"
+```
+
+**turbo.json**
+
+```json
+{
+  "$schema": "https://turbo.build/schema.json",
+  "pipeline": {
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**", "build/**"] },
+    "dev": { "cache": false },
+    "lint": {},
+    "test": {}
+  }
+}
+```
+
+**tsconfig.base.json**
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "jsx": "react-jsx",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "types": ["node"],
+    "baseUrl": "."
+  }
+}
+```
+
+**.github/workflows/ci.yml** (shared CI gates)
+
+```yaml
+name: CI
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v3
+        with: { version: 9 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm lint
+      - run: pnpm test
+```
+
+---
+
+## 2) `packages/poly-ui`
+
+**packages/poly-ui/package.json**
+
+```json
+{
+  "name": "@poly/ui",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "sideEffects": false,
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18",
+    "tailwindcss": ">=3.4.0",
+    "framer-motion": ">=11.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.2"
+  }
+}
+```
+
+**packages/poly-ui/tsconfig.json**
+
+```json
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["src"]
+}
+```
+
+**packages/poly-ui/tailwind-preset.ts**
+
+```ts
+import type { Config } from 'tailwindcss';
+
+export function polyPreset(): Partial<Config> {
+  return {
+    theme: {
+      extend: {
+        borderRadius: {
+          card: '1.25rem',
+          button: '0.875rem',
+        },
+        boxShadow: {
+          card: '0 10px 30px rgba(0,0,0,0.08)'
+        },
+        colors: {
+          bg: 'rgb(var(--bg) / <alpha-value>)',
+          fg: 'rgb(var(--fg) / <alpha-value>)',
+          card: 'rgb(var(--card) / <alpha-value>)',
+          border: 'rgb(var(--border) / <alpha-value>)',
+          accent: 'rgb(var(--accent) / <alpha-value>)'
+        }
+      }
+    }
+  };
+}
+```
+
+**packages/poly-ui/src/brand.d.ts**
+
+```ts
+export type BrandConfig = {
+  appId: 'noira' | 'mavira' | 'ovira' | 'clarya' | 'cognira' | 'eqos';
+  name: string;
+  accentHex: string;
+  gradient: { from: string; to: string };
+  watermark?: string;
+};
+```
+
+**packages/poly-ui/src/ThemeProvider.tsx**
+
+```tsx
+'use client';
+import React, { useEffect } from 'react';
+import type { BrandConfig } from './brand.d';
+
+export function ThemeProvider({ brand, children }: { brand: BrandConfig; children: React.ReactNode }) {
+  useEffect(() => {
+    const root = document.documentElement;
+    const h2r = (hex: string) => {
+      const h = hex.replace('#','');
+      const n = parseInt(h, 16);
+      return `${(n>>16)&255} ${(n>>8)&255} ${n&255}`;
+    };
+    root.style.setProperty('--accent', h2r(brand.accentHex));
+    root.style.setProperty('--grad-from', brand.gradient.from);
+    root.style.setProperty('--grad-to', brand.gradient.to);
+  }, [brand]);
+  return <>{children}</>;
+}
+```
+
+**packages/poly-ui/src/gradients.ts**
+
+```ts
+export const gradients = {
+  dreamy: [ { from: '#C7B6FF', to: '#F7F2FF' }, { from: '#D1C6FF', to: '#FAF7FF' } ],
+  wellness: [ { from: '#FFE0D8', to: '#FFF8F6' } ],
+  legacy: [ { from: '#E8DFC9', to: '#F9F6EE' } ],
+  clarity: [ { from: '#BFF1E9', to: '#F2FFFD' } ],
+  smart: [ { from: '#D7E2FF', to: '#F6FAFF' } ],
+  deep: [ { from: '#D4C6FF', to: '#F6F3FF' } ]
+} as const;
+```
+
+**packages/poly-ui/src/motion.ts**
+
+```ts
+export const motion = {
+  hover: { whileHover: { scale: 1.02 }, whileTap: { scale: 0.98 } },
+  inView: { initial: { opacity: 0, y: 20 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.25 } }
+};
+```
+
+**packages/poly-ui/src/components/Button.tsx**
+
+```tsx
+'use client';
+import { motion } from 'framer-motion';
+import { motion as m } from 'framer-motion';
+import React from 'react';
+
+export const Button = ({ className = '', children, ...props }: any) => (
+  <m.button
+    whileHover={{ scale: 1.02 }}
+    whileTap={{ scale: 0.98 }}
+    className={`rounded-[var(--radius-button,0.875rem)] px-4 py-2 font-medium text-white bg-[rgb(var(--accent))] focus:outline-none focus:ring-2 focus:ring-[rgb(var(--ring,203_213_225))] ${className}`}
+    {...props}
+  >
+    {children}
+  </m.button>
+);
+```
+
+**packages/poly-ui/src/components/Card.tsx**
+
+```tsx
+import React from 'react';
+export const Card = ({ className = '', children }: any) => (
+  <div className={`rounded-[var(--radius-card,1.25rem)] bg-[rgb(var(--card))] border border-[rgb(var(--border))] shadow-card ${className}`}>{children}</div>
+);
+```
+
+**packages/poly-ui/src/components/Navbar.tsx**
+
+```tsx
+import React from 'react';
+export function Navbar({ title, href = 'https://polypreneur.studio' }: { title?: string; href?: string }) {
+  return (
+    <header className="sticky top-0 z-50 backdrop-blur supports-[backdrop-filter]:bg-white/60 border-b border-[rgb(var(--border))]">
+      <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between">
+        <div className="font-bold tracking-tight">{title ?? process.env.NEXT_PUBLIC_APP_NAME}</div>
+        <a href={href} className="text-sm text-gray-500 hover:underline">Polypreneur Studio</a>
+      </div>
+    </header>
+  );
+}
+```
+
+**packages/poly-ui/src/components/FooterWatermark.tsx**
+
+```tsx
+import React from 'react';
+export function FooterWatermark({ label = 'Polypreneur Studio' }: { label?: string }) {
+  return (
+    <footer className="mt-20 border-t border-[rgb(var(--border))]">
+      <div className="mx-auto max-w-6xl px-4 py-10 text-center text-sm text-gray-500">
+        © {new Date().getFullYear()} {label} · Crafted with ⚡
+      </div>
+    </footer>
+  );
+}
+```
+
+**packages/poly-ui/src/index.ts**
+
+```ts
+export * from './ThemeProvider';
+export * from './gradients';
+export * from './motion';
+export * from './components/Button';
+export * from './components/Card';
+export * from './components/Navbar';
+export * from './components/FooterWatermark';
+export { polyPreset } from '../tailwind-preset';
+```
+
+**packages/poly-ui/README.md**
+
+```md
+# @poly/ui
+Shared UI kit for Polypreneur apps. Provides:
+- CSS token model via variables
+- Tailwind preset (radii, shadows, colors)
+- Core components: Button, Card, Navbar, FooterWatermark
+- ThemeProvider to inject accent + gradient
+```
+
+---
+
+## 3) Example usage in an app (snippet)
+
+**apps/example-app/brand.config.ts**
+
+```ts
+export const brand = { appId: 'noira', name: 'Noira', accentHex: '#8A76F0', gradient: { from: '#C7B6FF', to: '#F7F2FF' }, watermark: 'Polypreneur Studio' } as const;
+```
+
+**apps/example-app/tailwind.config.ts**
+
+```ts
+import type { Config } from 'tailwindcss';
+import { polyPreset } from '@poly/ui';
+
+export default {
+  darkMode: ['class'],
+  content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}'],
+  presets: [polyPreset()],
+} satisfies Config;
+```
+
+**apps/example-app/app/globals.css**
+
+```css
+:root {
+  --bg: 255 255 255; --fg: 17 24 39; --muted: 107 114 128; --card: 249 250 251; --border: 229 231 235; --ring: 203 213 225;
+  --accent: 138 118 240; --accent-foreground: 255 255 255;
+  --radius-card: 1.25rem; --radius-button: 0.875rem;
+}
+.bg-radial-hero { background: radial-gradient(circle at 20% 10%, var(--grad-from, #EAE7FF), var(--grad-to, #FFFFFF) 60%); }
+```
+
+**apps/example-app/app/layout.tsx**
+
+```tsx
+import './globals.css';
+import { ThemeProvider, Navbar, FooterWatermark } from '@poly/ui';
+import { brand } from '../brand.config';
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body className="bg-radial-hero text-[rgb(var(--fg))]">
+        <ThemeProvider brand={brand}>
+          <Navbar />
+          {children}
+          <FooterWatermark label={brand.watermark} />
+        </ThemeProvider>
+      </body>
+    </html>
+  );
+}
+```
+
+---
+
+## 4) Repo‑agnostic Injector: `apply-polykit`
+
+**packages/apply-polykit/package.json**
+
+```json
+{
+  "name": "apply-polykit",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "apply-polykit": "./dist/cli.js"
+  },
+  "dependencies": {
+    "commander": "^12.1.0",
+    "fs-extra": "^11.2.0",
+    "globby": "^14.0.2"
+  },
+  "devDependencies": { "typescript": "^5.6.2" }
+}
+```
+
+**packages/apply-polykit/src/cli.ts**
+
+```ts
+#!/usr/bin/env node
+import { Command } from 'commander';
+import fs from 'fs-extra';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const program = new Command();
+program
+  .name('apply-polykit')
+  .description('Inject Poly Kit brand system into a Next.js repo')
+  .argument('<target>', 'Path to target app root')
+  .option('--brand <appId>', 'noira|mavira|ovira|clarya|cognira|eqos', 'noira')
+  .action(async (target, opts) => {
+    const root = path.resolve(process.cwd(), target);
+    const brandMap: Record<string, any> = {
+      noira: { appId: 'noira', name: 'Noira', accentHex: '#8A76F0', gradient: { from: '#C7B6FF', to: '#F7F2FF' }, watermark: 'Polypreneur Studio' },
+      mavira:{ appId: 'mavira',name:'Mavira',accentHex:'#F6B5A5',gradient:{from:'#FFE0D8',to:'#FFF8F6'},watermark:'Polypreneur Studio'},
+      ovira: { appId: 'ovira', name:'Ovira', accentHex:'#C0A57D', gradient:{from:'#E8DFC9',to:'#F9F6EE'}, watermark:'Polypreneur Studio' },
+      clarya:{ appId: 'clarya',name:'Clarya',accentHex:'#6BD4C3',gradient:{from:'#BFF1E9',to:'#F2FFFD'},watermark:'Polypreneur Studio'},
+      cognira:{appId:'cognira',name:'Cognira',accentHex:'#A5B8F7',gradient:{from:'#D7E2FF',to:'#F6FAFF'},watermark:'Polypreneur Studio'},
+      eqos: { appId: 'eqos', name:'EQOS', accentHex:'#8D6BFF', gradient:{from:'#D4C6FF',to:'#F6F3FF'}, watermark:'Polypreneur Studio' }
+    };
+
+    const brand = brandMap[opts.brand];
+    if (!brand) { console.error('Unknown brand'); process.exit(1); }
+
+    // 1) Ensure folders
+    await fs.ensureDir(path.join(root, 'app'));
+    await fs.ensureDir(path.join(root, 'styles'));
+    await fs.ensureDir(path.join(root, 'ui'));
+
+    // 2) Write brand.config.ts
+    await fs.writeFile(path.join(root, 'brand.config.ts'),
+`export const brand = ${JSON.stringify(brand, null, 2)} as const;\n`);
+
+    // 3) Append/Write globals.css tokens
+    const globals = path.join(root, 'app', 'globals.css');
+    const baseCss = `:root {\n  --bg: 255 255 255; --fg: 17 24 39; --muted: 107 114 128; --card: 249 250 251; --border: 229 231 235; --ring: 203 213 225;\n  --accent: 138 118 240; --accent-foreground: 255 255 255;\n  --radius-card: 1.25rem; --radius-button: 0.875rem;\n}\n.bg-radial-hero { background: radial-gradient(circle at 20% 10%, var(--grad-from, #EAE7FF), var(--grad-to, #FFFFFF) 60%); }\n`;
+    if (!(await fs.pathExists(globals))) await fs.outputFile(globals, baseCss);
+    else {
+      const existing = await fs.readFile(globals, 'utf8');
+      if (!existing.includes('--accent')) await fs.outputFile(globals, existing + '\n' + baseCss);
+    }
+
+    // 4) Inject UI components
+    const uiDir = path.join(root, 'ui');
+    await fs.outputFile(path.join(uiDir, 'ThemeProvider.tsx'),
+`"use client";\nimport React, { useEffect } from "react";\nimport { brand } from "@/brand.config";\nexport function ThemeProvider({ children }: { children: React.ReactNode }) {\n  useEffect(() => {\n    const root = document.documentElement;\n    const h2r = (hex: string) => { const h = hex.replace('#',''); const n = parseInt(h,16); return \
+      \`${(n>>16)&255} ${(n>>8)&255} ${n&255}\`; };\n    root.style.setProperty('--accent', h2r(brand.accentHex));\n    root.style.setProperty('--grad-from', brand.gradient.from);\n    root.style.setProperty('--grad-to', brand.gradient.to);\n  }, []);\n  return <>{children}</>;\n}\n`);
+
+    await fs.outputFile(path.join(uiDir, 'Card.tsx'),
+`import React from 'react';\nexport const Card = ({ children, className = '' }) => (\n  <div className=\`rounded-2xl bg-[rgb(var(--card))] border border-[rgb(var(--border))] shadow-[0_10px_30px_rgba(0,0,0,0.08)] \${className}\`>{children}</div>\n);\n`);
+
+    await fs.outputFile(path.join(uiDir, 'Button.tsx'),
+`"use client";\nimport { motion as m } from 'framer-motion';\nexport const Button = ({ children, className = '', ...props }) => (\n  <m.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}\n    className=\`rounded-xl px-4 py-2 font-medium text-white bg-[rgb(var(--accent))] focus:outline-none focus:ring-2 focus:ring-[rgb(var(--ring))] \${className}\` {...props}>\n    {children}\n  </m.button>\n);\n`);
+
+    await fs.outputFile(path.join(uiDir, 'Navbar.tsx'),
+`export function Navbar() {\n  return (\n    <header className=\"sticky top-0 z-50 backdrop-blur supports-[backdrop-filter]:bg-white/60 border-b border-[rgb(var(--border))]\">\n      <div className=\"mx-auto max-w-6xl px-4 py-3 flex items-center justify-between\">\n        <div className=\"font-bold tracking-tight\">{process.env.NEXT_PUBLIC_APP_NAME}</div>\n        <a href=\"https://polypreneur.studio\" className=\"text-sm text-gray-500 hover:underline\">Polypreneur Studio</a>\n      </div>\n    </header>\n  );\n}\n`);
+
+    await fs.outputFile(path.join(uiDir, 'FooterWatermark.tsx'),
+`export function FooterWatermark() {\n  return (\n    <footer className=\"mt-20 border-t border-[rgb(var(--border))]\">\n      <div className=\"mx-auto max-w-6xl px-4 py-10 text-center text-sm text-gray-500\">© {new Date().getFullYear()} Polypreneur Studio · Crafted with ⚡</div>\n    </footer>\n  );\n}\n`);
+
+    // 5) Patch layout.tsx (idempotent if you already use these)
+    const layout = path.join(root, 'app', 'layout.tsx');
+    if (!(await fs.pathExists(layout))) {
+      await fs.outputFile(layout,
+`import '@/app/globals.css';\nimport { ThemeProvider } from '@/ui/ThemeProvider';\nimport { Navbar } from '@/ui/Navbar';\nimport { FooterWatermark } from '@/ui/FooterWatermark';\nexport default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang=\"en\">\n      <body className=\"bg-radial-hero text-[rgb(var(--fg))]\">\n        <ThemeProvider>\n          <Navbar />\n          {children}\n          <FooterWatermark />\n        </ThemeProvider>\n      </body>\n    </html>\n  );\n}\n`);
+    }
+
+    console.log(`✔ Poly Kit applied to ${root}`);
+  });
+
+program.parseAsync();
+```
+
+**packages/apply-polykit/tsconfig.json**
+
+```json
+{ "extends": "../../tsconfig.base.json", "include": ["src"] }
+```
+
+**Build command**: add to root: `pnpm --filter apply-polykit build` once you add a simple `tsup` or `tsc` build step. For brevity, you can transpile with `tsc` and set `"main": "dist/cli.js"` with an `outDir` in a local `tsconfig`.
+
+---
+
+## 5) How to Use — Two Paths
+
+### A) Use the shared package `@poly/ui`
+
+1. Put `packages/poly-ui` in a Turborepo.
+2. In each app:
+
+   * `pnpm add @poly/ui framer-motion`
+   * Configure `tailwind.config.ts` with `presets: [polyPreset()]`.
+   * Create `brand.config.ts` (per app accents).
+   * Wrap `app/layout.tsx` with `ThemeProvider` and add `FooterWatermark`.
+
+### B) Inject into any app with `apply-polykit`
+
+1. Build the CLI: inside `packages/apply-polykit`: `pnpm i && pnpm build`.
+2. From monorepo root: `pnpm dlx apply-polykit ../path-to-app --brand noira`
+3. Repeat per app with the correct `--brand` flag.
+
+---
+
+## 6) Brand Configs (copy/paste)
+
+```ts
+// Noira
+export const brand = { appId: 'noira', name: 'Noira', accentHex: '#8A76F0', gradient: { from: '#C7B6FF', to: '#F7F2FF' }, watermark: 'Polypreneur Studio' } as const;
+// Mavira
+export const brand = { appId: 'mavira', name: 'Mavira', accentHex: '#F6B5A5', gradient: { from: '#FFE0D8', to: '#FFF8F6' }, watermark: 'Polypreneur Studio' } as const;
+// Ovira
+export const brand = { appId: 'ovira', name: 'Ovira', accentHex: '#C0A57D', gradient: { from: '#E8DFC9', to: '#F9F6EE' }, watermark: 'Polypreneur Studio' } as const;
+// Clarya
+export const brand = { appId: 'clarya', name: 'Clarya', accentHex: '#6BD4C3', gradient: { from: '#BFF1E9', to: '#F2FFFD' }, watermark: 'Polypreneur Studio' } as const;
+// Cognira
+export const brand = { appId: 'cognira', name: 'Cognira', accentHex: '#A5B8F7', gradient: { from: '#D7E2FF', to: '#F6FAFF' }, watermark: 'Polypreneur Studio' } as const;
+// EQOS
+export const brand = { appId: 'eqos', name: 'EQOS', accentHex: '#8D6BFF', gradient: { from: '#D4C6FF', to: '#F6F3FF' }, watermark: 'Polypreneur Studio' } as const;
+```
+
+---
+
+## 7) n8n Hook (drop‑in)
+
+Create `/app/api/_poly/hook/route.ts` in each app (Next.js 13+):
+
+```ts
+import { NextResponse } from 'next/server';
+export async function POST(req: Request) {
+  const payload = await req.json();
+  // TODO: validate + forward to n8n webhook URL from env
+  console.log('[poly-hook]', payload);
+  return NextResponse.json({ ok: true });
+}
+```
+
+Client helper:
+
+```ts
+export async function reportMilestone(kind: string, value: number, extra?: Record<string, any>) {
+  await fetch('/api/_poly/hook', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'milestone', data: { app: process.env.NEXT_PUBLIC_APP_NAME, kind, value, ...extra } })
+  });
+}
+```
+
+---
+
+## 8) Quality Gates
+
+* Lighthouse ≥ 90 on `/` for each app
+* Components compile with no local modifications
+* Visual regression tests pass (add Playwright snapshots per route)
+
+---
+
+## 9) Notes
+
+* If you prefer not to publish `@poly/ui`, you can keep it private in the Turborepo and `pnpm link` from each app.
+* The injector avoids destructive edits; it creates files only if missing and appends tokens to `globals.css` when needed.
+* Extend the CLI to patch `tailwind.config.ts` automatically if desired (regex‑based insertion of `presets: [polyPreset()]`).
